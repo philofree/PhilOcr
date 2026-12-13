@@ -6,7 +6,6 @@ import time
 from typing import TYPE_CHECKING
 
 from google.api_core import exceptions as google_exceptions
-from google.cloud import documentai
 
 from philocr.models.config import PipelineConfig
 from philocr.models.ocr_result import OCRResult
@@ -20,8 +19,9 @@ from philocr.pipeline.utils.docai_helpers import (
 from philocr.pipeline.utils.image_io import load_image_bytes
 from philocr.processing.document_ai import (
     RateLimiter,
-    _create_document_ai_client,
-    _load_processing_config,
+    create_document_ai_client,
+    load_processing_config,
+    ocr_request,
 )
 
 if TYPE_CHECKING:
@@ -76,22 +76,19 @@ def ocr_masked_page(
     try:
         # Load configuration
         resolved_project_id, resolved_location, resolved_processor_id = (
-            _load_processing_config(project_id, location, processor_id)
+            load_processing_config(project_id, location, processor_id)
         )
 
         # Create client
-        client = _create_document_ai_client(resolved_location)
+        client = create_document_ai_client(resolved_location)
 
         # Process image (not PDF)
-        name = (
-            f"projects/{resolved_project_id}/locations/{resolved_location}/"
-            f"processors/{resolved_processor_id}"
-        )
-        request = documentai.ProcessRequest(
-            name=name,
-            raw_document=documentai.RawDocument(
-                content=image_bytes, mime_type="image/png"
-            ),
+        request = ocr_request(
+            resolved_project_id,
+            resolved_location,
+            resolved_processor_id,
+            image_bytes,
+            "image/png",
         )
 
         result = client.process_document(request=request)

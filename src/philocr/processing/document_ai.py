@@ -17,6 +17,8 @@ from philocr.utils.logging_config import flush_loggers
 from philocr.utils.unicode_normalizer import normalize_to_nfc
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     import structlog
 
     logger: structlog.BoundLogger
@@ -27,6 +29,45 @@ else:
 
 # Export the client class for backward compatibility
 DocumentProcessorServiceClient = documentai.DocumentProcessorServiceClient
+
+# What Document AI is asked to return besides the text: each character (symbol)
+# with its box and confidence, and each token's style (font size, weight, italic,
+# letter-spacing). Every request is built by ocr_request, so the PDF path and the
+# page-image path ask for the same output.
+# The model is pinned, not the processor's default (pretrained-ocr-v2.0 when this
+# was set). v2.1 reads Greek accents and breathings as well or better: letters with
+# accents wrong 1.35% against 3.39% (Müller, GGM I p. 247) and 1.45% against 1.59%
+# (Boissonade's Marinus p. 6); bare letters 0.90%/0.45% and 0.51%/0.43%. Measured
+# by greek_missing_works, 2026-12-13. No language hint: the OCR's only Greek code
+# is modern 'el', and it did not help.
+OCR_PROCESSOR_VERSION = "pretrained-ocr-v2.1-2024-08-07"
+OCR_CONFIG = documentai.OcrConfig(
+    enable_symbol=True,
+    premium_features=documentai.OcrConfig.PremiumFeatures(compute_style_info=True),
+)
+MIME_TYPES = {
+    ".pdf": "application/pdf",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".tif": "image/tiff",
+    ".tiff": "image/tiff",
+}
+
+
+def ocr_request(
+    project_id: str, location: str, processor_id: str, content: bytes, mime_type: str
+) -> documentai.ProcessRequest:
+    """The one Document AI request: the pinned model, the bytes and OCR_CONFIG."""
+    return documentai.ProcessRequest(
+        name=(
+            f"projects/{project_id}/locations/{location}/processors/{processor_id}"
+            f"/processorVersions/{OCR_PROCESSOR_VERSION}"
+        ),
+        raw_document=documentai.RawDocument(content=content, mime_type=mime_type),
+        process_options=documentai.ProcessOptions(ocr_config=OCR_CONFIG),
+    )
+
 
 # Google rate limiting constants
 MAX_REQUESTS_PER_MINUTE = 15
@@ -96,7 +137,7 @@ class RateLimiter:
         self.calls.append(now)
 
 
-def _load_processing_config(
+def load_processing_config(
     project_id: str | None,
     location: str | None,
     processor_id: str | None,
@@ -156,7 +197,7 @@ def _validate_file_for_processing(file_path: str) -> None:
     )
 
 
-def _create_document_ai_client(
+def create_document_ai_client(
     location: str,
 ) -> documentai.DocumentProcessorServiceClient:
     """Create and configure a Document AI client.
@@ -179,6 +220,7 @@ def _process_document_with_client(
     location: str,
     processor_id: str,
     pdf_content: bytes,
+    mime_type: str = "application/pdf",
 ) -> documentai.Document:
     """Process a PDF document using the Document AI client.
 
@@ -187,7 +229,8 @@ def _process_document_with_client(
         project_id: Google Cloud project ID
         location: Document AI location
         processor_id: Document AI processor ID
-        pdf_content: PDF file content as bytes
+        pdf_content: file content as bytes (a PDF, or a page image)
+        mime_type: the content's type, from MIME_TYPES
 
     Returns:
         Processed Document AI document
@@ -196,13 +239,7 @@ def _process_document_with_client(
         PDFProcessingError: If processing fails
         ValueError: If configuration errors occur
     """
-    name = f"projects/{project_id}/locations/{location}/processors/{processor_id}"
-    request = documentai.ProcessRequest(
-        name=name,
-        raw_document=documentai.RawDocument(
-            content=pdf_content, mime_type="application/pdf"
-        ),
-    )
+    request = ocr_request(project_id, location, processor_id, pdf_content, mime_type)
 
     try:
         result = client.process_document(request=request)
@@ -383,7 +420,7 @@ def process_pdf(
     # Load and validate configuration early
     try:
         resolved_project_id, resolved_location, resolved_processor_id = (
-            _load_processing_config(project_id, location, processor_id)
+            load_processing_config(project_id, location, processor_id)
         )
     except ConfigurationError:
         raise
@@ -400,7 +437,7 @@ def process_pdf(
 
     # Process the document
     try:
-        client = _create_document_ai_client(resolved_location)
+        client = create_document_ai_client(resolved_location)
 
         with open(file_path, "rb") as pdf_file:
             pdf_content = pdf_file.read()
@@ -411,6 +448,7 @@ def process_pdf(
             resolved_location,
             resolved_processor_id,
             pdf_content,
+            MIME_TYPES.get(os.path.splitext(file_path)[1].lower(), "application/pdf"),
         )
     except (PDFProcessingError, ValueError) as e:
         raise PDFProcessingError(file_path, str(e)) from e
@@ -465,7 +503,7 @@ def _extract_text_from_anchor(text_anchor: Any, document_text: str) -> str:
 
 
 def _process_text_elements(
-    elements: list[Any], document_text: str
+    elements: Sequence[Any], document_text: str
 ) -> list[dict[str, Any]]:
     """Process a list of text elements (blocks, paragraphs, lines, tokens).
 
@@ -512,8 +550,14 @@ def _process_page_to_dict(
         "paragraphs": _process_text_elements(page.paragraphs, document_text),
         "lines": _process_text_elements(page.lines, document_text),
         "tokens": _process_text_elements(page.tokens, document_text),
+        "symbols": _process_text_elements(page.symbols, document_text),
         "text": "",
     }
+    for token_dict, token in zip(page_dict["tokens"], page.tokens, strict=False):
+        if token.style_info.pixel_font_size:
+            token_dict["style_info"] = documentai.Document.Page.Token.StyleInfo.to_dict(
+                token.style_info
+            )
 
     # Extract page text from blocks
     page_text_blocks = [block["text"] for block in page_dict["blocks"] if block["text"]]
