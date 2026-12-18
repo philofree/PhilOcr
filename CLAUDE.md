@@ -10,6 +10,12 @@
 | **Document class** | authority |
 | **Contract** | `epitomikon/document-contract/v1` |
 
+## The tetrad
+
+The tetrad is a required organization of documentation.
+[`SPECIFICATION.md` § The tetrad](../universal_template/SPECIFICATION.md#tetrad).
+If this repository is not currently on the tetrad, it must cut over to it.
+
 This file is addressed to **every agent that works here**. AGENTS.md, KIMI.md
 and GEMINI.md are thin pointers to this file — they exist because those tools
 expect those filenames; they carry no rule of their own.

@@ -1,53 +1,22 @@
-# Work report anatomy
+# Work report form
 
 | | |
 |---|---|
-| **Title** | Optional work report anatomy |
+| **Title** | Work report form |
 | **Status** | Current procedure reference |
 | **Authority level** | 3 — supports the close and log skills |
-| **Scope** | Retained past-tense session evidence when the repository otherwise loses it |
+| **Scope** | The past tense of a session that changed the repository |
 | **Relationship-to** | Cited by `.claude/skills/close/SKILL.md`; `/log` decides whether a report exists |
 | **Document class** | procedure |
 | **Contract** | `epitomikon/document-contract/v1` |
 
-When `/log` says a report is warranted, use
-`work_reports/YYYY-MM-DD_<topic>.md`. There is no one-report-per-session rule.
+A session that changed the repository writes one report at
+`work_reports/YYYY-MM-DD_<topic>.md`. What remains stays in the campaign
+graph. The shape is [`SPECIFICATION.md`](../../../../SPECIFICATION.md#tetrad)
+when that file is present; cite it, do not restate it.
 
-```markdown
----
-date: YYYY-MM-DD
-status: final | partial
-work_type: one-off | local | structural | campaign   # from /open
----
-
-# <what this session was about>
-
-## Attempted
-- (the mission in one or two lines)
-
-## Landed
-- (what changed, files touched, with verification quotes — the sheet from
-  /verify, not a paraphrase)
-
-## Not landed
-- (what was attempted and did not finish; what was deliberately left)
-
-## Next
-- (the single hand-off line: where the next session starts)
-```
-
-Rules:
-
-- **Landed** carries quoted command output; a landed claim with no quote
-  did not land.
-- **Not landed** is not a failure section — it is the honest frontier.
-- **Next** is one line. Detail belongs in the handover, not the report.
-- `status: partial` requires the hand-off line and an updated handover.
-- A report that only restates the diff is omitted.
-
-## Status vocabulary
-
-| status | meaning |
-|---|---|
-| `final` | session reconciled; gates done or explicitly not-reached |
-| `partial` | session cut short; hand-off line present; handover updated |
+The hub working tree is clean. Commit it and push it. Leave it dirty
+only when the owner has asked for a dirty tree. A dirty tree on
+arrival is committed and pushed before new work is stacked on it.
+A finished session that modified the repository does not leave the
+tree dirty. A hub sync is not stopped by a dirty working tree.
